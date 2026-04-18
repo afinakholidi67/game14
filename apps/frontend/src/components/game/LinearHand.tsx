@@ -1,0 +1,303 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { motion } from 'framer-motion';
+import type { Card } from '../../types';
+import CardComponent from './CardComponent';
+
+interface Props {
+  cards: Card[];
+  selectedIds: Set<string>;
+  disabledCardIds?: Set<string>;
+  externalInsertIndex?: number | null;
+  onReorder: (newCardsOrder: Card[]) => void;
+  onSelect?: (card: Card) => void;
+  onDragDrop?: (card: Card, point: { x: number; y: number }, moved: boolean) => boolean;
+  onDragMove?: (card: Card, point: { x: number; y: number }) => void;
+  onDragEnd?: () => void;
+  onDragActivityChange?: (active: boolean) => void;
+  invalidDropCardId?: string | null;
+}
+
+interface PointerTrackingState {
+  pointerId: number;
+  cardId: string;
+  startIndex: number;
+  startX: number;
+  startY: number;
+  lastX: number;
+  lastY: number;
+  moved: boolean;
+}
+
+type DisplayItem = { type: 'card'; card: Card } | { type: 'placeholder' };
+
+const DRAG_THRESHOLD = 6;
+
+function clamp(value: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function moveCard(cards: Card[], fromIndex: number, rawInsertIndex: number) {
+  const next = [...cards];
+  const [moved] = next.splice(fromIndex, 1);
+  const insertIndex = clamp(rawInsertIndex > fromIndex ? rawInsertIndex - 1 : rawInsertIndex, 0, next.length);
+  next.splice(insertIndex, 0, moved);
+  return next;
+}
+
+export default function LinearHand({
+  cards,
+  selectedIds,
+  disabledCardIds,
+  externalInsertIndex = null,
+  onReorder,
+  onSelect,
+  onDragDrop,
+  onDragMove,
+  onDragEnd,
+  onDragActivityChange,
+  invalidDropCardId,
+}: Props) {
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [rawInsertIndex, setRawInsertIndex] = useState<number | null>(null);
+  const [dragPoint, setDragPoint] = useState<{ x: number; y: number } | null>(null);
+  const [isCompact, setIsCompact] = useState(false);
+  const pointerRef = useRef<PointerTrackingState | null>(null);
+  const slotRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+
+  const draggingIndex = draggingId ? cards.findIndex(card => card.id === draggingId) : -1;
+  const draggedCard = draggingId ? cards.find(card => card.id === draggingId) ?? null : null;
+  const compactCardSize = isCompact ? 'sm' : 'md';
+  const overlap = isCompact ? -22 : -18;
+
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 640px)');
+    const update = () => setIsCompact(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+
+  const displayItems = useMemo<DisplayItem[]>(() => {
+    if (!draggingId || draggingIndex < 0) {
+      if (externalInsertIndex === null) {
+        return cards.map(card => ({ type: 'card', card }));
+      }
+      const insertAt = clamp(externalInsertIndex, 0, cards.length);
+      return [
+        ...cards.slice(0, insertAt).map(card => ({ type: 'card' as const, card })),
+        { type: 'placeholder' as const },
+        ...cards.slice(insertAt).map(card => ({ type: 'card' as const, card })),
+      ];
+    }
+    const withoutDragging = cards.filter(card => card.id !== draggingId);
+    const insertAt = clamp(rawInsertIndex ?? draggingIndex, 0, withoutDragging.length);
+    return [
+      ...withoutDragging.slice(0, insertAt).map(card => ({ type: 'card' as const, card })),
+      { type: 'placeholder' as const },
+      ...withoutDragging.slice(insertAt).map(card => ({ type: 'card' as const, card })),
+    ];
+  }, [cards, draggingId, draggingIndex, externalInsertIndex, rawInsertIndex]);
+
+  const hoveredDisplayIndex = useMemo(() => {
+    if (!hoveredId || draggingId) return -1;
+    return displayItems.findIndex(item => item.type === 'card' && item.card.id === hoveredId);
+  }, [displayItems, hoveredId, draggingId]);
+
+  function clearDragListeners() {
+    window.removeEventListener('pointermove', handlePointerMove);
+    window.removeEventListener('pointerup', handlePointerUp);
+    window.removeEventListener('pointercancel', handlePointerCancel);
+  }
+
+  function resetDragState() {
+    setDraggingId(null);
+    setRawInsertIndex(null);
+    setDragPoint(null);
+    pointerRef.current = null;
+    onDragActivityChange?.(false);
+    onDragEnd?.();
+  }
+
+  function getInsertIndex(clientX: number, draggingCardId: string) {
+    const nonDraggingCards = cards.filter(card => card.id !== draggingCardId);
+    const centers = nonDraggingCards
+      .map(card => slotRefs.current.get(card.id))
+      .filter((el): el is HTMLDivElement => Boolean(el))
+      .map(el => {
+        const rect = el.getBoundingClientRect();
+        return rect.left + rect.width / 2;
+      });
+
+    if (centers.length === 0) return 0;
+    if (clientX < centers[0]) return 0;
+    for (let i = 1; i < centers.length; i += 1) {
+      if (clientX < (centers[i - 1] + centers[i]) / 2) return i;
+    }
+    return centers.length;
+  }
+
+  function handlePointerMove(event: PointerEvent) {
+    const pointer = pointerRef.current;
+    if (!pointer || pointer.pointerId !== event.pointerId) return;
+
+    pointer.lastX = event.clientX;
+    pointer.lastY = event.clientY;
+
+    if (!pointer.moved) {
+      const dx = event.clientX - pointer.startX;
+      const dy = event.clientY - pointer.startY;
+      if (Math.hypot(dx, dy) > DRAG_THRESHOLD) {
+        pointer.moved = true;
+        setDraggingId(pointer.cardId);
+        setRawInsertIndex(pointer.startIndex);
+        onDragActivityChange?.(true);
+      }
+    }
+
+    if (!pointer.moved) return;
+
+    const nextPoint = { x: event.clientX, y: event.clientY };
+    setDragPoint(nextPoint);
+    setRawInsertIndex(getInsertIndex(event.clientX, pointer.cardId));
+    const card = cards.find(c => c.id === pointer.cardId);
+    if (card) onDragMove?.(card, nextPoint);
+  }
+
+  function handlePointerUp(event: PointerEvent) {
+    const pointer = pointerRef.current;
+    if (!pointer || pointer.pointerId !== event.pointerId) return;
+
+    clearDragListeners();
+    const card = cards.find(c => c.id === pointer.cardId);
+    if (!card) {
+      resetDragState();
+      return;
+    }
+
+    if (!pointer.moved) {
+      onSelect?.(card);
+      resetDragState();
+      return;
+    }
+
+    const point = { x: pointer.lastX, y: pointer.lastY };
+    const targetInsert = rawInsertIndex ?? pointer.startIndex;
+    const handled = onDragDrop?.(card, point, true) ?? false;
+    if (!handled && targetInsert !== pointer.startIndex) {
+      onReorder(moveCard(cards, pointer.startIndex, targetInsert));
+    }
+
+    resetDragState();
+  }
+
+  function handlePointerCancel() {
+    clearDragListeners();
+    resetDragState();
+  }
+
+  useEffect(() => clearDragListeners, []);
+
+  return (
+    <div data-drop-zone="hand" className="relative w-full overflow-x-auto pb-2">
+      <div className="flex items-end min-h-[7rem] px-1 select-none">
+        {displayItems.map((item, index) => {
+          if (item.type === 'placeholder') {
+            return (
+              <div
+                key="drag-placeholder"
+                className="w-14 h-20 rounded-lg border-2 border-dashed border-blue-500/60 bg-blue-900/20 shrink-0"
+                style={{ marginLeft: index === 0 ? 0 : overlap }}
+              />
+            );
+          }
+
+          const card = item.card;
+          const isHovered = hoveredId === card.id && !draggingId;
+          const isInvalidDropCard = invalidDropCardId === card.id;
+          const disabled = disabledCardIds?.has(card.id) ?? false;
+          const baseZIndex = index + 1;
+          const zIndex = isHovered ? 1200 : baseZIndex;
+          const neighborOffset = hoveredDisplayIndex === -1
+            ? 0
+            : index === hoveredDisplayIndex - 1
+              ? (isCompact ? -12 : -16)
+              : index === hoveredDisplayIndex + 1
+                ? (isCompact ? 12 : 16)
+                : 0;
+
+          return (
+            <motion.div
+              key={card.id}
+              data-hand-card-slot="true"
+              data-card-id={card.id}
+              ref={(el) => {
+                if (el) slotRefs.current.set(card.id, el);
+                else slotRefs.current.delete(card.id);
+              }}
+              layout
+              transition={{ type: 'spring', stiffness: 420, damping: 34, mass: 0.45 }}
+              animate={{
+                x: neighborOffset,
+                y: isHovered ? (isCompact ? -22 : -30) : 0,
+                scale: isHovered ? 1.08 : 1,
+                rotate: isHovered ? -2 : 0,
+                zIndex,
+              }}
+              className={[
+                'relative shrink-0 pointer-events-auto transition-shadow duration-200',
+                disabled ? 'cursor-not-allowed' : 'cursor-grab active:cursor-grabbing',
+                isInvalidDropCard ? 'ring-2 ring-red-400/70 rounded-lg' : '',
+              ].join(' ')}
+              style={{ marginLeft: index === 0 ? 0 : overlap }}
+              onPointerDown={(event) => {
+                if (event.button !== 0 || disabled) return;
+                pointerRef.current = {
+                  pointerId: event.pointerId,
+                  cardId: card.id,
+                  startIndex: cards.findIndex(c => c.id === card.id),
+                  startX: event.clientX,
+                  startY: event.clientY,
+                  lastX: event.clientX,
+                  lastY: event.clientY,
+                  moved: false,
+                };
+                window.addEventListener('pointermove', handlePointerMove, { passive: true });
+                window.addEventListener('pointerup', handlePointerUp, { passive: true });
+                window.addEventListener('pointercancel', handlePointerCancel, { passive: true });
+              }}
+              onMouseEnter={() => setHoveredId(card.id)}
+              onMouseLeave={() => setHoveredId(prev => (prev === card.id ? null : prev))}
+            >
+              <CardComponent
+                card={card}
+                size={compactCardSize}
+                selected={selectedIds.has(card.id)}
+                disabled={disabled}
+                dragState={isHovered ? 'hover' : 'idle'}
+                className={isHovered ? 'shadow-xl shadow-black/45' : 'shadow-md shadow-black/25'}
+              />
+            </motion.div>
+          );
+        })}
+      </div>
+
+      {draggedCard && dragPoint && createPortal(
+        <div
+          className="fixed pointer-events-none -ml-7 -mt-10"
+          style={{ left: dragPoint.x, top: dragPoint.y, zIndex: 9999 }}
+        >
+          <CardComponent
+            card={draggedCard}
+            size={compactCardSize}
+            selected={selectedIds.has(draggedCard.id)}
+            dragState="dragging"
+            className="scale-110 shadow-2xl shadow-black/60"
+          />
+        </div>,
+        document.body,
+      )}
+    </div>
+  );
+}

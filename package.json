@@ -1,0 +1,13 @@
+{
+  "name": "game14",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": ["apps/*"],
+  "scripts": {
+    "dev:backend": "cd apps/backend && bun run dev",
+    "dev:frontend": "cd apps/frontend && bun run dev",
+    "build:frontend": "cd apps/frontend && bun run build",
+    "db:setup": "cd apps/backend && bunx prisma generate && bunx prisma db push",
+    "seed": "cd apps/backend && bun run db:seed"
+  }
+}

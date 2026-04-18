@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+*.log
+.DS_Store
+
+# Bun
+bun.lockb
+.bun/
+
+# Prisma generated
+apps/backend/node_modules/
+apps/frontend/node_modules/
+apps/frontend/dist/
