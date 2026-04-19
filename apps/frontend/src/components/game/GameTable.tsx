@@ -221,6 +221,20 @@ export default function GameTable({
             discardDropActive={dragPreview.target === 'discard'}
             onDraw={onDraw}
           />
+          {drawnCard && !drawnCardInserted && (
+            <div className="flex flex-col items-center">
+              <div className="text-xs text-blue-200 mb-1 uppercase tracking-wide">Insert drawn card</div>
+              <ActiveCard
+                card={drawnCard}
+                canAct={isMyTurn && gameState.phase === 'play'}
+                invalidDrop={activeCardInvalidDrop}
+                onDragMove={updateDrawnCardPreview}
+                onDrop={handleActiveCardDrop}
+                onDragActivityChange={setIsDragActive}
+              />
+              <p className="text-xs text-gray-500 mt-1">Drag to hand, table, or discard pile</p>
+            </div>
+          )}
         </div>
 
         {/* Meld area */}
@@ -233,21 +247,6 @@ export default function GameTable({
           dropPreviewTarget={dragPreview.target}
           showGhostMeld={dragPreview.target === 'table' && dragPreview.canMeld}
         />
-
-        {drawnCard && !drawnCardInserted && (
-          <div className="flex flex-col items-center -mb-1">
-            <div className="text-xs text-blue-200 mb-1 uppercase tracking-wide">Insert drawn card</div>
-            <ActiveCard
-              card={drawnCard}
-              canAct={isMyTurn && gameState.phase === 'play'}
-              invalidDrop={activeCardInvalidDrop}
-              onDragMove={updateDrawnCardPreview}
-              onDrop={handleActiveCardDrop}
-              onDragActivityChange={setIsDragActive}
-            />
-            <p className="text-xs text-gray-500 mt-1">Drag to hand, table, or discard pile</p>
-          </div>
-        )}
 
         {/* Player hand */}
         <PlayerHand
