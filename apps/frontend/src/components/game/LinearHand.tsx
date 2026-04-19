@@ -30,6 +30,11 @@ interface PointerTrackingState {
 }
 
 type DisplayItem = { type: 'card'; card: Card } | { type: 'placeholder' };
+interface DragRenderState {
+  draggingId: string | null;
+  rawInsertIndex: number | null;
+  dragPoint: { x: number; y: number } | null;
+}
 
 const DRAG_THRESHOLD = 6;
 
@@ -40,7 +45,7 @@ function clamp(value: number, min: number, max: number) {
 function moveCard(cards: Card[], fromIndex: number, rawInsertIndex: number) {
   const next = [...cards];
   const [moved] = next.splice(fromIndex, 1);
-  const insertIndex = clamp(rawInsertIndex > fromIndex ? rawInsertIndex - 1 : rawInsertIndex, 0, next.length);
+  const insertIndex = clamp(rawInsertIndex, 0, next.length);
   next.splice(insertIndex, 0, moved);
   return next;
 }
@@ -58,13 +63,20 @@ export default function LinearHand({
   onDragActivityChange,
   invalidDropCardId,
 }: Props) {
-  const [draggingId, setDraggingId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const [rawInsertIndex, setRawInsertIndex] = useState<number | null>(null);
-  const [dragPoint, setDragPoint] = useState<{ x: number; y: number } | null>(null);
+  const [dragRender, setDragRender] = useState<DragRenderState>({
+    draggingId: null,
+    rawInsertIndex: null,
+    dragPoint: null,
+  });
   const [isCompact, setIsCompact] = useState(false);
   const pointerRef = useRef<PointerTrackingState | null>(null);
+  const draggingIdRef = useRef<string | null>(null);
+  const rawInsertIndexRef = useRef<number | null>(null);
+  const dragPointRef = useRef<{ x: number; y: number } | null>(null);
+  const cardsRef = useRef(cards);
   const slotRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const { draggingId, rawInsertIndex, dragPoint } = dragRender;
 
   const draggingIndex = draggingId ? cards.findIndex(card => card.id === draggingId) : -1;
   const draggedCard = draggingId ? cards.find(card => card.id === draggingId) ?? null : null;
@@ -78,6 +90,18 @@ export default function LinearHand({
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
   }, []);
+
+  useEffect(() => {
+    cardsRef.current = cards;
+  }, [cards]);
+
+  function syncDragRender() {
+    setDragRender({
+      draggingId: draggingIdRef.current,
+      rawInsertIndex: rawInsertIndexRef.current,
+      dragPoint: dragPointRef.current,
+    });
+  }
 
   const displayItems = useMemo<DisplayItem[]>(() => {
     if (!draggingId || draggingIndex < 0) {
@@ -112,16 +136,17 @@ export default function LinearHand({
   }
 
   function resetDragState() {
-    setDraggingId(null);
-    setRawInsertIndex(null);
-    setDragPoint(null);
     pointerRef.current = null;
+    draggingIdRef.current = null;
+    rawInsertIndexRef.current = null;
+    dragPointRef.current = null;
+    syncDragRender();
     onDragActivityChange?.(false);
     onDragEnd?.();
   }
 
   function getInsertIndex(clientX: number, draggingCardId: string) {
-    const nonDraggingCards = cards.filter(card => card.id !== draggingCardId);
+    const nonDraggingCards = cardsRef.current.filter(card => card.id !== draggingCardId);
     const centers = nonDraggingCards
       .map(card => slotRefs.current.get(card.id))
       .filter((el): el is HTMLDivElement => Boolean(el))
@@ -150,8 +175,8 @@ export default function LinearHand({
       const dy = event.clientY - pointer.startY;
       if (Math.hypot(dx, dy) > DRAG_THRESHOLD) {
         pointer.moved = true;
-        setDraggingId(pointer.cardId);
-        setRawInsertIndex(pointer.startIndex);
+        draggingIdRef.current = pointer.cardId;
+        rawInsertIndexRef.current = pointer.startIndex;
         onDragActivityChange?.(true);
       }
     }
@@ -159,9 +184,10 @@ export default function LinearHand({
     if (!pointer.moved) return;
 
     const nextPoint = { x: event.clientX, y: event.clientY };
-    setDragPoint(nextPoint);
-    setRawInsertIndex(getInsertIndex(event.clientX, pointer.cardId));
-    const card = cards.find(c => c.id === pointer.cardId);
+    dragPointRef.current = nextPoint;
+    rawInsertIndexRef.current = getInsertIndex(event.clientX, pointer.cardId);
+    syncDragRender();
+    const card = cardsRef.current.find(c => c.id === pointer.cardId);
     if (card) onDragMove?.(card, nextPoint);
   }
 
@@ -170,11 +196,13 @@ export default function LinearHand({
     if (!pointer || pointer.pointerId !== event.pointerId) return;
 
     clearDragListeners();
-    const card = cards.find(c => c.id === pointer.cardId);
-    if (!card) {
+    const currentCards = cardsRef.current;
+    const startIndex = currentCards.findIndex(c => c.id === pointer.cardId);
+    if (startIndex === -1) {
       resetDragState();
       return;
     }
+    const card = currentCards[startIndex];
 
     if (!pointer.moved) {
       onSelect?.(card);
@@ -183,10 +211,10 @@ export default function LinearHand({
     }
 
     const point = { x: pointer.lastX, y: pointer.lastY };
-    const targetInsert = rawInsertIndex ?? pointer.startIndex;
+    const targetInsert = rawInsertIndexRef.current ?? startIndex;
     const handled = onDragDrop?.(card, point, true) ?? false;
-    if (!handled && targetInsert !== pointer.startIndex) {
-      onReorder(moveCard(cards, pointer.startIndex, targetInsert));
+    if (!handled && targetInsert !== startIndex) {
+      onReorder(moveCard(currentCards, startIndex, targetInsert));
     }
 
     resetDragState();
@@ -253,10 +281,16 @@ export default function LinearHand({
               style={{ marginLeft: index === 0 ? 0 : overlap }}
               onPointerDown={(event) => {
                 if (event.button !== 0 || disabled) return;
+                const startIndex = cardsRef.current.findIndex(c => c.id === card.id);
+                if (startIndex === -1) return;
+                draggingIdRef.current = null;
+                rawInsertIndexRef.current = null;
+                dragPointRef.current = null;
+                syncDragRender();
                 pointerRef.current = {
                   pointerId: event.pointerId,
                   cardId: card.id,
-                  startIndex: cards.findIndex(c => c.id === card.id),
+                  startIndex,
                   startX: event.clientX,
                   startY: event.clientY,
                   lastX: event.clientX,
