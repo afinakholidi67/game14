@@ -280,15 +280,9 @@ export default function LinearHand({
                 zIndex,
               }}
               className={[
-                'relative shrink-0 pointer-events-auto transition-all duration-200',
+                'relative shrink-0 pointer-events-auto transition-shadow duration-150',
                 disabled ? 'cursor-not-allowed' : 'cursor-grab active:cursor-grabbing',
                 isInvalidDropCard ? 'ring-2 ring-red-400/70 rounded-lg' : '',
-                meldType === 'sequence'
-                  ? 'rounded-lg border-2 border-emerald-400/85 bg-emerald-500/5'
-                  : '',
-                meldType === 'set'
-                  ? 'rounded-lg border-2 border-purple-400/85 bg-purple-500/5'
-                  : '',
               ].join(' ')}
               style={{ marginLeft: index === 0 ? 0 : overlap }}
               onPointerDown={(event) => {
@@ -337,6 +331,16 @@ export default function LinearHand({
                 dragState={isHovered ? 'hover' : 'idle'}
                 className={isHovered ? 'shadow-xl shadow-black/45' : 'shadow-md shadow-black/25'}
               />
+              {meldType && (
+                <div
+                  className={[
+                    'pointer-events-none absolute inset-0 z-20 rounded-lg border-2 transition-opacity duration-200',
+                    meldType === 'sequence'
+                      ? 'border-emerald-400/90 shadow-[0_0_0_1px_rgba(16,185,129,0.35)]'
+                      : 'border-purple-400/90 shadow-[0_0_0_1px_rgba(168,85,247,0.35)]',
+                  ].join(' ')}
+                />
+              )}
             </motion.div>
           );
         })}

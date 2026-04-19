@@ -9,7 +9,7 @@ import {
   type DropZonesSnapshot,
 } from './dropDetection';
 import { validateMeld } from '../../utils/meldValidation';
-import { detectMeldGroups } from '../../utils/meldDetection';
+import { detectMeldGroups, type MeldGroup } from '../../utils/meldDetection';
 
 interface DragPreview {
   target: DropTargetType;
@@ -117,25 +117,30 @@ export default function PlayerHand({
     [orderedHand, selectedIds],
   );
   const detectedMeldGroups = useMemo(() => detectMeldGroups(orderedHand), [orderedHand]);
+  const [renderedMeldGroups, setRenderedMeldGroups] = useState<MeldGroup[]>(detectedMeldGroups);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setRenderedMeldGroups(detectedMeldGroups), 70);
+    return () => window.clearTimeout(timer);
+  }, [detectedMeldGroups]);
   const meldHighlightByCardId = useMemo(() => {
     const map = new Map<string, 'set' | 'sequence'>();
-    for (const group of detectedMeldGroups) {
+    for (const group of renderedMeldGroups) {
       for (let i = group.startIndex; i <= group.endIndex; i += 1) {
         const card = orderedHand[i];
         if (card) map.set(card.id, group.type);
       }
     }
     return map;
-  }, [detectedMeldGroups, orderedHand]);
+  }, [renderedMeldGroups, orderedHand]);
   const meldBadgeByCardId = useMemo(() => {
     const map = new Map<string, { type: 'set' | 'sequence'; totalPoints: number }>();
-    for (const group of detectedMeldGroups) {
+    for (const group of renderedMeldGroups) {
       const startCard = orderedHand[group.startIndex];
       if (!startCard) continue;
       map.set(startCard.id, { type: group.type, totalPoints: group.totalPoints });
     }
     return map;
-  }, [detectedMeldGroups, orderedHand]);
+  }, [renderedMeldGroups, orderedHand]);
   const canDiscard = isMyTurn && phase === 'play' && selectedCards.length === 1;
   const canStageMeld = isMyTurn && phase === 'play' && selectedCards.length >= 3;
   const canPlayMelds = isMyTurn && phase === 'play' && stagedMelds.length > 0;
