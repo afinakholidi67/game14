@@ -1,143 +1,189 @@
-# Game 14 🃏
+# Game 14 (Lebanese Rummy) 🃏
 
-A production-ready full-stack implementation of the Lebanese card game **"14"** (similar to Rummy) with real-time multiplayer.
+A full-stack, real-time multiplayer implementation of the Lebanese card game **"14"**, built with a server-authoritative architecture and a complete **9-round** scoring system.
+
+This project focuses on engineering quality: deterministic game logic, typed WebSocket events, strict server-side validation, and a polished React game table with drag-and-drop card interactions.
+
+## Portfolio Highlights
+
+- **Real-time multiplayer** (2-6 players) with room lifecycle, readiness checks, and host-controlled start
+- **Dual identity model**: guest sessions for instant play + JWT auth for registered users
+- **Authoritative backend game engine** that validates turns, melds, draw/discard constraints, and scoring
+- **State privacy by design**: opponents receive hand counts, not private card data
+- **Round/match flow**: round winner resolution, per-round breakdown, final ranking after 9 rounds
+- **Interactive UX**: drag-to-meld, drag-to-discard, active drawn-card insertion, table/meld drop zones, in-room chat
+
+## Project Description
+
+The goal is to recreate Lebanese "14" as a competitive multiplayer web experience where game integrity is enforced on the server and the UI remains responsive and intuitive for players.
+
+Gameplay supports public and private rooms, optional jokers, two-deck play, and complete scoring through the end of a match.
 
 ## Tech Stack
 
 | Layer | Technology |
 |---|---|
-| Runtime | Bun ≥ 1.0 |
-| Backend | Bun native HTTP server + WebSockets (`ws`) |
-| Frontend | React 18 + Vite + TypeScript + TailwindCSS |
-| Database | PostgreSQL via Prisma ORM |
-| Auth | JWT (registered users) + UUID guest sessions (in-memory) |
+| Runtime | **Bun** |
+| Backend | **Bun server** + **WebSockets (`ws`)** |
+| Frontend | **React** + **Vite** + **TypeScript** + **TailwindCSS** + **Framer Motion** |
+| Database | **PostgreSQL** + **Prisma** |
+| Auth | **JWT** + **guest sessions** |
+| Deployment | **Docker Compose** |
+
+## Core Features
+
+- Real-time multiplayer gameplay
+- Public lobby + private room-code join
+- Guest mode (no account required)
+- Account registration/login
+- Drag-and-drop card interactions
+- Insertable active drawn-card flow
+- Visual meld detection (sets/sequences + meld points in hand)
+- Two-deck game setup with optional jokers
+- Enforced 51-point opening rule
+- Nine-round scoring and winner ranking
+- In-room live chat
+
+## Game Rules (Implemented)
+
+- **Deal:** 14 cards per player each round
+- **Opening:** first meld action must total **>= 51 points** (multiple melds allowed in the same turn)
+- **Sequence rule:** same suit, consecutive values (order-agnostic payload validation; UI supports asc/desc arrangement)
+- **Set rule:** same value, no duplicate suits (enforced even with two decks)
+- **Discard pickup constraints:**
+  - Unopened players who draw from discard must use that exact card immediately in the opening meld action
+  - If the active discard pickup is returned to discard, the player is forced to draw from deck next
+- **Round scoring:**
+  - Winner: **-20**
+  - Full-hand finish (opening + going out same turn): **-40**
+  - Player who never opened: **+100**
+  - Opened non-winner: remaining hand value
+- **Match:** 9 rounds, lowest total score wins (ties supported)
+
+## Architecture Overview
+
+### Server Authority
+
+The server is the single source of truth. Clients send intents (draw, play meld, add to meld, discard), and the backend accepts/rejects each action based on the current game state.
+
+### State Model
+
+- Room, connection, and active match state are held in memory
+- Public game snapshots are sanitized before broadcast (no opponent hand leakage)
+- Round history and cumulative scores are preserved across the 9-round match lifecycle
+
+### Transport vs Logic Separation
+
+- `gameEngine.ts` contains pure gameplay/scoring rules
+- WS handlers manage messaging, rooms, reconnection flow, and broadcasting
+- HTTP API is focused on auth and room discovery
 
 ## Project Structure
 
-```
-/
-├── apps/
-│   ├── backend/
-│   │   ├── src/
-│   │   │   ├── index.ts          # HTTP + WS server entry
-│   │   │   ├── types.ts          # Shared type definitions
-│   │   │   ├── gameEngine.ts     # Pure game logic (no WS)
-│   │   │   ├── wsHandler.ts      # WebSocket message dispatcher
-│   │   │   ├── roomManager.ts    # In-memory room management
-│   │   │   ├── guestSessions.ts  # Guest session management
-│   │   │   ├── auth.ts           # JWT auth REST endpoints
-│   │   │   └── seed.ts           # Database seeder
-│   │   └── prisma/schema.prisma
-│   └── frontend/
-│       └── src/
-│           ├── pages/            # LandingPage, LobbyPage, GamePage
-│           ├── components/       # auth/, lobby/, game/
-│           ├── hooks/            # useWebSocket, useGameState
-│           └── context/          # AuthContext
-└── package.json                  # Monorepo root
+```text
+apps/
+  backend/
+    src/
+      gameEngine.ts        # deterministic game rules + round scoring
+      wsHandler.ts         # connection lifecycle
+      ws/handlers/         # auth, lobby, and game message handling
+      roomManager.ts       # in-memory rooms/player index
+      guestSessions.ts     # guest session store + cleanup
+      auth.ts              # JWT + register/login/me endpoints
+    prisma/
+      schema.prisma        # PostgreSQL schema
+  frontend/
+    src/
+      pages/               # landing, lobby, game
+      components/game/     # game table, hand, meld area, chat, drag logic
+      hooks/               # websocket and game state hooks
+      context/             # auth/session context
 ```
 
-## Prerequisites
+### Key Files
 
-- [Bun](https://bun.sh) ≥ 1.0
-- PostgreSQL running locally (or use Docker below)
+- `apps/backend/src/gameEngine.ts`
+- `apps/backend/src/wsHandler.ts`
+- `apps/frontend/src/components/game/LinearHand.tsx`
+- `apps/frontend/src/components/game/GameTable.tsx`
 
-## Quick Start
+## Run Locally
 
-### 1. Install dependencies
+### 1) Install dependencies
 
 ```bash
-# Backend
-cd apps/backend && bun install
-
-# Frontend
-cd apps/frontend && bun install
+bun install
 ```
 
-### 2. Configure environment
+### 2) Environment variables
 
-```bash
-cp apps/backend/.env.example apps/backend/.env
-```
-
-Edit `apps/backend/.env`:
+Backend (`apps/backend/.env`):
 
 ```env
 DATABASE_URL=postgresql://postgres:password@localhost:5432/game14
-JWT_SECRET=your-long-random-secret
+JWT_SECRET=change-this-to-a-long-random-secret
 PORT=3001
 WS_PORT=3002
 ```
 
-### 3. Database setup
+Frontend (optional, `apps/frontend/.env`):
 
-```bash
-cd apps/backend
-bunx prisma db push      # create schema
-bunx prisma generate     # generate client
-bun run db:seed          # (optional) create test users
+```env
+VITE_API_URL=http://localhost:3001
+VITE_WS_URL=http://localhost:3002
 ```
 
-### 4. Run
+### 3) Start services
 
-**Backend** (port 3001 HTTP · 3002 WebSocket):
-```bash
-cd apps/backend && bun run dev
-```
-
-**Frontend** (port 5173):
-```bash
-cd apps/frontend && bun run dev
-```
-
-Open **http://localhost:5173**
-
-## Docker (optional)
+**Docker Compose**
 
 ```bash
-docker compose up
+docker compose up --build
 ```
 
-## Game Rules
+**Local dev**
 
-### Objective
-Be the first player to empty your hand by playing all cards as melds.
+```bash
+# Terminal 1
+bun run dev:backend
 
-### Card Values
-| Card | Points |
-|---|---|
-| Ace | 1 |
-| 2–10 | Face value |
-| J, Q, K | 10 |
-| Joker (optional) | Wild / 0 |
+# Terminal 2
+bun run dev:frontend
+```
 
-### Melds
-- **Set**: 3–4 cards of the same value, each from a different suit (e.g., 7♥ 7♦ 7♣)
-- **Sequence**: 3+ cards of the same suit in consecutive order (e.g., 5♥ 6♥ 7♥)
+### 4) Access
 
-### Opening Rule (Variant A)
-On your very first meld turn, the total value of all cards across all melds played in that turn must be **≥ 51 points**. If less than 51, the entire move is rejected.
+- Frontend: `http://localhost:5173`
+- Backend API: `http://localhost:3001`
+- Backend WS: `ws://localhost:3002`
 
-### Turn Structure
-1. **Draw** — take from deck or discard pile
-2. **Play** (optional) — play new melds, or add to existing melds
-3. **Discard** — discard one card
+## API Surface
 
-## API
+### HTTP
 
-### REST (port 3001)
+- `POST /api/auth/register`
+- `POST /api/auth/login`
+- `GET /api/auth/me`
+- `GET /api/rooms`
+- `GET /health`
 
-| Method | Endpoint | Description |
-|---|---|---|
-| POST | `/api/auth/register` | Create account |
-| POST | `/api/auth/login` | Login, get JWT |
-| GET | `/api/auth/me` | Current user (Bearer token) |
-| GET | `/api/rooms` | Public room list |
-| GET | `/health` | Health check |
+### WebSocket Event Families
 
-## Test Accounts (after seeding)
+- **Auth:** `GUEST_CONNECT`, `AUTH_CONNECT`, `RECONNECT`
+- **Lobby:** `GET_PUBLIC_ROOMS`, `CREATE_ROOM`, `JOIN_ROOM`, `LEAVE_ROOM`, `PLAYER_READY`, `START_GAME`
+- **Game:** `DRAW_CARD`, `PLAY_MELD`, `ADD_TO_MELD`, `DISCARD`, `CHAT_MESSAGE`
 
-| Email | Password |
-|---|---|
-| alice@example.com | password123 |
-| bob@example.com | password123 |
+## Current Limitations
+
+- In-memory state only (active games are not persistent across restarts)
+- Reconnection is partial (not full durable session restoration)
+- No matchmaking/ranking system yet
+- Mobile UX is usable but not fully optimized for gameplay ergonomics
+
+## Future Improvements
+
+- Move shared TS contracts into a dedicated package
+- Add durable match persistence and resume support
+- Implement matchmaking and leaderboard/rating systems
+- Improve drag-and-drop/touch interactions for smaller screens
+- Expand mobile-first layout and controls
