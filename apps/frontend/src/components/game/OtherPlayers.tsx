@@ -2,6 +2,8 @@ import type { PlayerPublic } from '../../types';
 import CardComponent from './CardComponent';
 
 interface FakeCard { id: string; suit: 'spades'; value: 2; label: '2' }
+const PREVIEW_CARDS = 4;
+const PREVIEW_OVERLAP = -20;
 
 interface Props {
   players: PlayerPublic[];
@@ -18,12 +20,13 @@ export default function OtherPlayers({ players, myPlayerId, currentPlayerId }: P
     <div className="flex gap-4 justify-center flex-wrap">
       {others.map(player => {
         const isActive = player.id === currentPlayerId;
-        const fakeCards: FakeCard[] = Array.from({ length: Math.min(player.handCount, 14) }, (_, i) => ({
+        const fakeCards: FakeCard[] = Array.from({ length: Math.min(player.handCount, PREVIEW_CARDS) }, (_, i) => ({
           id: `fake-${player.id}-${i}`,
           suit: 'spades',
           value: 2,
           label: '2',
         }));
+        const remainingCards = Math.max(0, player.handCount - PREVIEW_CARDS);
 
         return (
           <div
@@ -44,13 +47,22 @@ export default function OtherPlayers({ players, myPlayerId, currentPlayerId }: P
               {player.hasOpened && <span className="text-xs text-green-400">✓</span>}
               {!player.isConnected && <span className="text-xs text-red-400">⚠</span>}
             </div>
-            <div className="flex gap-0.5 flex-wrap max-w-48">
-              {fakeCards.slice(0, 8).map(c => (
-                <CardComponent key={c.id} card={c} size="sm" hidden />
+            <div className="flex items-end min-h-[3.5rem] overflow-x-hidden">
+              {fakeCards.map((c, index) => (
+                <div
+                  key={c.id}
+                  className="shrink-0"
+                  style={{ marginLeft: index === 0 ? 0 : PREVIEW_OVERLAP, zIndex: index + 1 }}
+                >
+                  <CardComponent card={c} size="sm" hidden />
+                </div>
               ))}
-              {player.handCount > 8 && (
-                <div className="w-10 h-14 bg-gray-700 rounded-lg border border-gray-600 flex items-center justify-center text-xs text-gray-500">
-                  +{player.handCount - 8}
+              {remainingCards > 0 && (
+                <div
+                  className="w-10 h-14 bg-gray-700 rounded-lg border border-gray-600 flex items-center justify-center text-xs text-gray-300 shrink-0"
+                  style={{ marginLeft: fakeCards.length === 0 ? 0 : PREVIEW_OVERLAP, zIndex: PREVIEW_CARDS + 1 }}
+                >
+                  +{remainingCards}
                 </div>
               )}
             </div>
