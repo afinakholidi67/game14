@@ -23,9 +23,40 @@ export interface Player {
   nickname: string;
   isGuest: boolean;
   hand: Card[];
+  score: number;
   hasOpened: boolean;
   isReady: boolean;
   isConnected: boolean;
+}
+
+export type RoundScoreReason =
+  | 'winner-standard'
+  | 'winner-full-hand'
+  | 'opened-hand-value'
+  | 'not-opened-penalty';
+
+export interface RoundScoreBreakdown {
+  playerId: string;
+  nickname: string;
+  delta: number;
+  totalScore: number;
+  reason: RoundScoreReason;
+  handValue?: number;
+}
+
+export interface RoundResult {
+  roundNumber: number;
+  winnerId: string;
+  winnerNickname: string;
+  isFullHandWin: boolean;
+  breakdown: RoundScoreBreakdown[];
+}
+
+export interface MatchRankingEntry {
+  playerId: string;
+  nickname: string;
+  score: number;
+  isWinner: boolean;
 }
 
 export interface GameState {
@@ -39,6 +70,10 @@ export interface GameState {
   currentPlayerId: string;
   phase: 'draw' | 'play' | 'discard';
   turnNumber: number;
+  roundNumber: number;
+  totalRounds: number;
+  roundHistory: RoundResult[];
+  turnOpenedPlayerId: string | null;
 }
 
 // Sanitised state sent to all clients (hides other players' hands)
@@ -46,12 +81,15 @@ export interface PublicGameState {
   currentPlayerId: string;
   phase: 'draw' | 'play' | 'discard';
   turnNumber: number;
+  roundNumber: number;
+  totalRounds: number;
   mustDrawFromDeck: boolean;
   players: Array<{
     id: string;
     nickname: string;
     isGuest: boolean;
     handCount: number;
+    score: number;
     hasOpened: boolean;
     isReady: boolean;
     isConnected: boolean;
@@ -114,8 +152,26 @@ export type ServerMessage =
   | { type: 'GAME_STARTED'; payload: { gameState: PublicGameState; yourHand: Card[]; drawnCard: Card | null } }
   | { type: 'GAME_STATE_UPDATE'; payload: { gameState: PublicGameState } }
   | { type: 'YOUR_HAND'; payload: { hand: Card[]; drawnCard: Card | null } }
-  | { type: 'MOVE_RESULT'; payload: { success: boolean; error?: string } }
-  | { type: 'GAME_OVER'; payload: { winner: string; scores: Record<string, number> } }
+  | {
+      type: 'ROUND_OVER';
+      payload: {
+        roundNumber: number;
+        winnerId: string;
+        winner: string;
+        isFullHandWin: boolean;
+        breakdown: RoundScoreBreakdown[];
+        scores: Record<string, number>;
+      };
+    }
+  | {
+      type: 'GAME_OVER';
+      payload: {
+        winners: string[];
+        winnerIds: string[];
+        ranking: MatchRankingEntry[];
+        scores: Record<string, number>;
+      };
+    }
   | { type: 'CHAT_MESSAGE'; payload: { playerId: string; nickname: string; message: string; timestamp: string } }
   | { type: 'PUBLIC_ROOMS'; payload: { rooms: Array<Omit<Room, 'gameState'>> } }
   | { type: 'ERROR'; payload: { message: string } };

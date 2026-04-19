@@ -3,10 +3,11 @@
  * All functions are deterministic given the same GameState.
  */
 import { v4 as uuidv4 } from 'uuid';
-import type { Card, GameState, Meld, Player, Suit } from './types.js';
+import type { Card, GameState, Meld, Player, RoundScoreBreakdown, Suit } from './types.js';
 
 const SUITS: Suit[] = ['hearts', 'diamonds', 'clubs', 'spades'];
 const VALUES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+export const TOTAL_ROUNDS = 9;
 
 function getLabelForValue(value: number): string {
   if (value === 1) return 'A';
@@ -52,17 +53,27 @@ export function shuffleDeck(deck: Card[]): Card[] {
 
 // ─── Game Creation ────────────────────────────────────────────────────────────
 
-export function createGame(playerIds: string[], withJokers = false): GameState {
+interface CreateGameOptions {
+  roundNumber?: number;
+  totalRounds?: number;
+  existingPlayers?: Array<Pick<Player, 'id' | 'nickname' | 'isGuest' | 'isReady' | 'isConnected' | 'score'>>;
+  roundHistory?: GameState['roundHistory'];
+}
+
+export function createGame(playerIds: string[], withJokers = false, options: CreateGameOptions = {}): GameState {
   const deck = shuffleDeck(createDeck(withJokers, 2));
+  const existingPlayersById = new Map((options.existingPlayers ?? []).map(player => [player.id, player]));
 
   const players: Player[] = playerIds.map(id => ({
+    ...(existingPlayersById.get(id) ?? {}),
     id,
-    nickname: '',
-    isGuest: false,
+    nickname: existingPlayersById.get(id)?.nickname ?? '',
+    isGuest: existingPlayersById.get(id)?.isGuest ?? false,
     hand: [],
+    score: existingPlayersById.get(id)?.score ?? 0,
     hasOpened: false,
-    isReady: false,
-    isConnected: true,
+    isReady: existingPlayersById.get(id)?.isReady ?? false,
+    isConnected: existingPlayersById.get(id)?.isConnected ?? true,
   }));
 
   // Deal 14 cards each (round-robin)
@@ -86,6 +97,10 @@ export function createGame(playerIds: string[], withJokers = false): GameState {
     currentPlayerId: playerIds[0],
     phase: 'draw',
     turnNumber: 1,
+    roundNumber: options.roundNumber ?? 1,
+    totalRounds: options.totalRounds ?? TOTAL_ROUNDS,
+    roundHistory: options.roundHistory ? [...options.roundHistory] : [],
+    turnOpenedPlayerId: null,
   };
 }
 
@@ -258,7 +273,17 @@ export function playMeld(
     newState.drawnFrom = null;
   }
 
+  const openedThisTurn = !newPlayer.hasOpened;
   newPlayer.hasOpened = true;
+  if (openedThisTurn) {
+    newState.turnOpenedPlayerId = playerId;
+  }
+
+  const discardableCards = newPlayer.hand.length + (newState.drawnCard ? 1 : 0);
+  if (discardableCards === 0) {
+    throw new Error('You must keep one card to discard and finish the round');
+  }
+
   return { newState, melds: newMelds };
 }
 
@@ -320,6 +345,11 @@ export function addToMeld(
     newState.melds = newState.melds.filter(m => m.id !== meldId);
   }
 
+  const discardableCards = newPlayer.hand.length + (newState.drawnCard ? 1 : 0);
+  if (discardableCards === 0) {
+    throw new Error('You must keep one card to discard and finish the round');
+  }
+
   return { newState };
 }
 
@@ -329,7 +359,7 @@ export function discardCard(
   state: GameState,
   playerId: string,
   card: Card,
-): { newState: GameState } {
+): { newState: GameState; roundWinner?: { winnerId: string; isFullHandWin: boolean } } {
   if (state.currentPlayerId !== playerId) throw new Error('Not your turn');
   if (state.phase !== 'play' && state.phase !== 'discard') throw new Error('Cannot discard right now');
 
@@ -364,6 +394,16 @@ export function discardCard(
     newState.discardPile.push(card);
   }
 
+  if (player.hand.length === 0 && newState.drawnCard === null) {
+    return {
+      newState,
+      roundWinner: {
+        winnerId: playerId,
+        isFullHandWin: newState.turnOpenedPlayerId === playerId,
+      },
+    };
+  }
+
   // Advance turn (skip disconnected players)
   const playerIdx = newState.players.findIndex(p => p.id === playerId);
   let nextIdx = (playerIdx + 1) % newState.players.length;
@@ -375,26 +415,63 @@ export function discardCard(
   newState.phase = 'draw';
   newState.mustDrawFromDeck = false;
   newState.turnNumber++;
+  newState.turnOpenedPlayerId = null;
 
   return { newState };
 }
 
-// ─── Win / Score ──────────────────────────────────────────────────────────────
+// ─── Round Scoring ────────────────────────────────────────────────────────────
 
-export function checkWinner(state: GameState): string | null {
-  for (const p of state.players) {
-    const hasPendingDrawnCard = p.id === state.currentPlayerId && state.drawnCard !== null;
-    if (p.hand.length === 0 && !hasPendingDrawnCard) return p.id;
-  }
-  return null;
+export function calculateHandValue(hand: Card[]): number {
+  return hand.reduce((sum, c) => sum + getCardScore(c.value, true), 0);
 }
 
-export function calculateHandScore(hand: Card[]): number {
-  return hand.reduce((sum, c) => sum + getCardScore(c.value), 0);
+export function calculateRoundScores(
+  players: Player[],
+  winnerId: string,
+  isFullHandWin: boolean,
+): { players: Player[]; breakdown: RoundScoreBreakdown[] } {
+  if (!players.some(p => p.id === winnerId)) {
+    throw new Error('Winner must be part of the current round');
+  }
+
+  const updatedPlayers = players.map(player => ({ ...player, hand: [...player.hand] }));
+  const breakdown: RoundScoreBreakdown[] = [];
+
+  for (const player of updatedPlayers) {
+    let delta: number;
+    let reason: RoundScoreBreakdown['reason'];
+    let handValue: number | undefined;
+
+    if (player.id === winnerId) {
+      delta = isFullHandWin ? -40 : -20;
+      reason = isFullHandWin ? 'winner-full-hand' : 'winner-standard';
+    } else if (!player.hasOpened) {
+      delta = 100;
+      reason = 'not-opened-penalty';
+    } else {
+      handValue = calculateHandValue(player.hand);
+      delta = handValue;
+      reason = 'opened-hand-value';
+    }
+
+    player.score += delta;
+    breakdown.push({
+      playerId: player.id,
+      nickname: player.nickname,
+      delta,
+      totalScore: player.score,
+      reason,
+      handValue,
+    });
+  }
+
+  return { players: updatedPlayers, breakdown };
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function deepClone<T>(obj: T): T {
+  if (typeof structuredClone === 'function') return structuredClone(obj);
   return JSON.parse(JSON.stringify(obj)) as T;
 }

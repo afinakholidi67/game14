@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Card, ChatMessage, Meld, PublicGameState } from '../../types';
+import type { Card, ChatMessage, GameOverPayload, Meld, PublicGameState, RoundOverPayload } from '../../types';
 import OtherPlayers from './OtherPlayers';
 import DeckArea from './DeckArea';
 import MeldArea from './MeldArea';
@@ -7,8 +7,12 @@ import PlayerHand from './PlayerHand';
 import ChatPanel from './ChatPanel';
 import GameInfo from './GameInfo';
 import ActiveCard from './ActiveCard';
-import { detectDropTarget, type DropTargetType } from './dropDetection';
-import { validateMeld } from '../../utils/meldValidation';
+import {
+  captureDropZones,
+  detectDropTarget,
+  type DropTargetType,
+  type DropZonesSnapshot,
+} from './dropDetection';
 
 interface DragPreviewState {
   target: DropTargetType;
@@ -22,7 +26,8 @@ interface Props {
   myPlayerId: string;
   chatMessages: ChatMessage[];
   error: string | null;
-  gameOver: { winner: string; scores: Record<string, number> } | null;
+  roundOver: RoundOverPayload | null;
+  gameOver: GameOverPayload | null;
   onDraw: (from: 'deck' | 'discard') => void;
   onPlayMelds: (melds: Card[][]) => void;
   onAddToMeld: (meldId: string, cards: Card[]) => void;
@@ -39,6 +44,7 @@ export default function GameTable({
   myPlayerId,
   chatMessages,
   error,
+  roundOver,
   gameOver,
   onDraw,
   onPlayMelds,
@@ -57,6 +63,8 @@ export default function GameTable({
   const [activeInsertIndex, setActiveInsertIndex] = useState<number | null>(null);
   const [drawnCardInserted, setDrawnCardInserted] = useState(false);
   const lastDrawnCardId = useRef<string | null>(null);
+  const dropZonesRef = useRef<DropZonesSnapshot | null>(null);
+  const handCentersRef = useRef<number[] | null>(null);
 
   useEffect(() => {
     if (!drawnCard) {
@@ -79,22 +87,23 @@ export default function GameTable({
     setActiveInsertIndex(null);
   }, [isDragActive, drawnCardInserted]);
 
-  function computeHandInsertIndex(clientX: number) {
-    const handContainer = document.querySelector<HTMLElement>('[data-drop-zone="hand"]');
-    if (!handContainer) return 0;
-    const handRect = handContainer.getBoundingClientRect();
-    const slots = Array.from(document.querySelectorAll<HTMLElement>('[data-hand-card-slot="true"]'))
-      .filter(el => !drawnCard || el.dataset.cardId !== drawnCard.id);
-    const centers = slots
+  function captureHandCenters() {
+    const handRect = dropZonesRef.current?.handRect;
+    if (!handRect) return [];
+    return Array.from(document.querySelectorAll<HTMLElement>('[data-hand-card-slot="true"]'))
+      .filter(el => !drawnCard || el.dataset.cardId !== drawnCard.id)
       .filter(el => {
         const rect = el.getBoundingClientRect();
         return rect.right >= handRect.left && rect.left <= handRect.right;
       })
       .map(el => {
-      const rect = el.getBoundingClientRect();
-      return rect.left + rect.width / 2;
-    });
+        const rect = el.getBoundingClientRect();
+        return rect.left + rect.width / 2;
+      });
+  }
 
+  function computeHandInsertIndex(clientX: number) {
+    const centers = handCentersRef.current ?? [];
     if (centers.length === 0) return 0;
     if (clientX < centers[0]) return 0;
     for (let i = 1; i < centers.length; i += 1) {
@@ -103,19 +112,30 @@ export default function GameTable({
     return centers.length;
   }
 
+  function handleDragActivityChange(active: boolean) {
+    setIsDragActive(active);
+    if (active) {
+      dropZonesRef.current = captureDropZones();
+      handCentersRef.current = captureHandCenters();
+      return;
+    }
+    dropZonesRef.current = null;
+    handCentersRef.current = null;
+  }
+
   function handleAddToMeld(meldId: string, cards: Card[]) {
     onAddToMeld(meldId, cards);
   }
 
   function resolveTableDropTarget(point: { x: number; y: number }) {
-    const target = detectDropTarget(point);
+    const target = detectDropTarget(point, dropZonesRef.current);
     if (target.type === 'meld') return { type: 'meld' as const, meldId: target.meldId };
     if (target.type === 'table') return { type: 'table' as const };
     return { type: 'none' as const };
   }
 
   function updateDrawnCardPreview(card: Card, point: { x: number; y: number }) {
-    const target = detectDropTarget(point);
+    const target = detectDropTarget(point, dropZonesRef.current);
     if (target.type === 'hand') {
       setActiveInsertIndex(computeHandInsertIndex(point.x));
       setDragPreview({ target: 'hand', canMeld: false });
@@ -132,14 +152,14 @@ export default function GameTable({
       return;
     }
     if (target.type === 'table') {
-      setDragPreview({ target: 'table', canMeld: validateMeld([card]).valid });
+      setDragPreview({ target: 'table', canMeld: false });
       return;
     }
     setDragPreview({ target: 'none', canMeld: false });
   }
 
   function handleActiveCardDrop(card: Card, point: { x: number; y: number }) {
-    const detected = detectDropTarget(point);
+    const detected = detectDropTarget(point, dropZonesRef.current);
     if (detected.type === 'hand') {
       setActiveInsertIndex(computeHandInsertIndex(point.x));
       setDrawnCardInserted(true);
@@ -163,10 +183,9 @@ export default function GameTable({
       return true;
     }
     if (target.type === 'table') {
-      setDrawnCardInserted(false);
-      setActiveInsertIndex(null);
       setDragPreview({ target: 'none', canMeld: false });
-      onPlayMelds([[card]]);
+      setActiveCardInvalidDrop(true);
+      window.setTimeout(() => setActiveCardInvalidDrop(false), 280);
       return true;
     }
     setDragPreview({ target: 'none', canMeld: false });
@@ -174,6 +193,8 @@ export default function GameTable({
     window.setTimeout(() => setActiveCardInvalidDrop(false), 280);
     return false;
   }
+
+  const formatDelta = (delta: number) => (delta >= 0 ? `+${delta}` : `${delta}`);
 
   return (
     <div className="flex gap-4 h-full">
@@ -192,15 +213,40 @@ export default function GameTable({
           </div>
         )}
 
+        {roundOver && (
+          <div className="bg-blue-900/40 border border-blue-500 text-blue-200 px-4 py-3 rounded-xl">
+            <p className="font-semibold text-sm">
+              Round {roundOver.roundNumber} complete — {roundOver.winner}
+              {roundOver.isFullHandWin ? ' (full-hand finish: -40)' : ' (win bonus: -20)'}
+            </p>
+            <div className="mt-2 text-xs space-y-1">
+              {roundOver.breakdown.map(entry => (
+                <div key={entry.playerId} className="flex items-center justify-between">
+                  <span>{entry.nickname}</span>
+                  <span className={entry.delta <= 0 ? 'text-green-300' : 'text-red-300'}>
+                    {formatDelta(entry.delta)} (total: {entry.totalScore})
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {gameOver && (
           <div className="bg-green-900/50 border border-green-500 text-green-300 px-4 py-4 rounded-xl text-center">
             <div className="text-2xl mb-2">🏆</div>
-            <p className="font-bold text-lg">{gameOver.winner} wins!</p>
-            <div className="text-sm mt-2 text-green-400">
-              {Object.entries(gameOver.scores).map(([pid, score]) => {
-                const p = gameState.players.find(pl => pl.id === pid);
-                return <div key={pid}>{p?.nickname ?? pid}: {score} pts remaining</div>;
-              })}
+            <p className="font-bold text-lg">
+              {gameOver.winners.length > 1
+                ? `Winners: ${gameOver.winners.join(', ')}`
+                : `${gameOver.winners[0] ?? 'Winner'} wins!`}
+            </p>
+            <div className="text-sm mt-2 text-green-400 space-y-1">
+              {gameOver.ranking.map((entry, index) => (
+                <div key={entry.playerId}>
+                  {index + 1}. {entry.nickname}: {entry.score}
+                  {entry.isWinner ? ' 🏆' : ''}
+                </div>
+              ))}
             </div>
             <button onClick={onLeave} className="btn-primary mt-3 text-sm">Back to Lobby</button>
           </div>
@@ -230,7 +276,7 @@ export default function GameTable({
                 invalidDrop={activeCardInvalidDrop}
                 onDragMove={updateDrawnCardPreview}
                 onDrop={handleActiveCardDrop}
-                onDragActivityChange={setIsDragActive}
+                onDragActivityChange={handleDragActivityChange}
               />
               <p className="text-xs text-gray-500 mt-1">Drag to hand, table, or discard pile</p>
             </div>
@@ -261,7 +307,7 @@ export default function GameTable({
           onPlayMelds={onPlayMelds}
           onAddToMeld={handleAddToMeld}
           onActiveInsertIndexChange={setActiveInsertIndex}
-          onDragActivityChange={setIsDragActive}
+          onDragActivityChange={handleDragActivityChange}
           onDragPreviewChange={setDragPreview}
         />
       </div>
@@ -275,18 +321,21 @@ export default function GameTable({
 
         {/* Scores */}
         <div className="bg-gray-800 rounded-xl border border-gray-700 p-3">
-          <h4 className="text-xs font-medium text-gray-500 mb-2 uppercase tracking-wide">Players</h4>
+          <h4 className="text-xs font-medium text-gray-500 mb-2 uppercase tracking-wide">
+            Scoreboard · Round {gameState.roundNumber}/{gameState.totalRounds}
+          </h4>
           {gameState.players.map(p => (
             <div key={p.id} className="flex items-center justify-between py-1">
               <div className="flex items-center gap-1">
                 <span className={`w-2 h-2 rounded-full ${p.isConnected ? 'bg-green-400' : 'bg-red-400'}`} />
                 <span className={`text-sm ${p.id === myPlayerId ? 'text-blue-300 font-medium' : 'text-gray-300'}`}>
-                  {p.nickname}{p.isGuest ? ' (G)' : ''}
+                  {p.nickname}{p.isGuest ? ' 👻' : ''}
                 </span>
               </div>
-              <div className="flex items-center gap-1 text-xs text-gray-500">
+              <div className="flex items-center gap-2 text-xs text-gray-500">
                 {p.hasOpened && <span className="text-green-400">✓</span>}
                 <span>{p.handCount}🃏</span>
+                <span className="text-gray-300 font-medium">{p.score}</span>
               </div>
             </div>
           ))}

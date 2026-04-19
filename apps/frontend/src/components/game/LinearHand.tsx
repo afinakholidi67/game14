@@ -8,6 +8,8 @@ interface Props {
   cards: Card[];
   selectedIds: Set<string>;
   disabledCardIds?: Set<string>;
+  meldHighlights?: Map<string, 'set' | 'sequence'>;
+  meldBadges?: Map<string, { type: 'set' | 'sequence'; totalPoints: number }>;
   externalInsertIndex?: number | null;
   onReorder: (newCardsOrder: Card[]) => void;
   onSelect?: (card: Card) => void;
@@ -54,6 +56,8 @@ export default function LinearHand({
   cards,
   selectedIds,
   disabledCardIds,
+  meldHighlights,
+  meldBadges,
   externalInsertIndex = null,
   onReorder,
   onSelect,
@@ -228,7 +232,7 @@ export default function LinearHand({
   useEffect(() => clearDragListeners, []);
 
   return (
-    <div data-drop-zone="hand" className="relative w-full overflow-x-auto pb-2">
+    <div data-drop-zone="hand" className="relative w-full overflow-x-auto overflow-y-visible pt-6 pb-2">
       <div className="flex items-end min-h-[7rem] px-1 select-none">
         {displayItems.map((item, index) => {
           if (item.type === 'placeholder') {
@@ -245,6 +249,8 @@ export default function LinearHand({
           const isHovered = hoveredId === card.id && !draggingId;
           const isInvalidDropCard = invalidDropCardId === card.id;
           const disabled = disabledCardIds?.has(card.id) ?? false;
+          const meldType = meldHighlights?.get(card.id);
+          const meldBadge = meldBadges?.get(card.id);
           const baseZIndex = index + 1;
           const zIndex = isHovered ? 1200 : baseZIndex;
           const neighborOffset = hoveredDisplayIndex === -1
@@ -274,9 +280,15 @@ export default function LinearHand({
                 zIndex,
               }}
               className={[
-                'relative shrink-0 pointer-events-auto transition-shadow duration-200',
+                'relative shrink-0 pointer-events-auto transition-all duration-200',
                 disabled ? 'cursor-not-allowed' : 'cursor-grab active:cursor-grabbing',
                 isInvalidDropCard ? 'ring-2 ring-red-400/70 rounded-lg' : '',
+                meldType === 'sequence'
+                  ? 'rounded-lg border-2 border-emerald-400/85 bg-emerald-500/5'
+                  : '',
+                meldType === 'set'
+                  ? 'rounded-lg border-2 border-purple-400/85 bg-purple-500/5'
+                  : '',
               ].join(' ')}
               style={{ marginLeft: index === 0 ? 0 : overlap }}
               onPointerDown={(event) => {
@@ -304,6 +316,19 @@ export default function LinearHand({
               onMouseEnter={() => setHoveredId(card.id)}
               onMouseLeave={() => setHoveredId(prev => (prev === card.id ? null : prev))}
             >
+              {meldBadge && (
+                <div
+                  className={[
+                    'absolute -top-5 left-1/2 -translate-x-1/2 rounded-full px-1.5 py-0.5 text-[10px] font-semibold',
+                    'pointer-events-none transition-opacity duration-150',
+                    meldBadge.type === 'sequence'
+                      ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40'
+                      : 'bg-purple-500/20 text-purple-200 border border-purple-400/40',
+                  ].join(' ')}
+                >
+                  {meldBadge.totalPoints}
+                </div>
+              )}
               <CardComponent
                 card={card}
                 size={compactCardSize}

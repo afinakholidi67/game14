@@ -14,6 +14,8 @@ export default function GameInfo({ gameState, myPlayerId, myHasOpened }: Props) 
   return (
     <div className="flex items-center gap-4 text-sm flex-wrap">
       <div className="flex items-center gap-2">
+        <span className="text-gray-500">Round {gameState.roundNumber}/{gameState.totalRounds}</span>
+        <span className="text-gray-600">·</span>
         <span className="text-gray-500">Turn {gameState.turnNumber}</span>
         <span className="text-gray-600">·</span>
         <span className={`font-medium ${isMyTurn ? 'text-yellow-400' : 'text-gray-300'}`}>

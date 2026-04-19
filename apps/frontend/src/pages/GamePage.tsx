@@ -10,7 +10,7 @@ export default function GamePage() {
   const { playerId, token, sessionId, guestNickname } = useAuth();
   const navigate = useNavigate();
   const { isConnected, send, addHandler } = useWebSocket();
-  const { gameState, myHand, drawnCard, chatMessages, gameOver, error, handleServerMessage, clearError } = useGameState();
+  const { gameState, myHand, drawnCard, chatMessages, roundOver, gameOver, error, handleServerMessage, clearError } = useGameState();
 
   // Authenticate/reconnect when WS connects
   useEffect(() => {
@@ -36,6 +36,7 @@ export default function GamePage() {
   }
 
   function handlePlayMelds(melds: Card[][]) {
+    if (melds.some(meld => meld.length < 3)) return;
     send({ type: 'PLAY_MELD', payload: { melds } });
   }
 
@@ -76,6 +77,7 @@ export default function GamePage() {
         myPlayerId={playerId ?? ''}
         chatMessages={chatMessages}
         error={error}
+        roundOver={roundOver}
         gameOver={gameOver}
         onDraw={handleDraw}
         onPlayMelds={handlePlayMelds}

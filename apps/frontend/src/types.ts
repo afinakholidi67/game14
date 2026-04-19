@@ -23,6 +23,7 @@ export interface PlayerPublic {
   nickname: string;
   isGuest: boolean;
   handCount: number;
+  score: number;
   hasOpened: boolean;
   isReady: boolean;
   isConnected: boolean;
@@ -43,11 +44,51 @@ export interface PublicGameState {
   currentPlayerId: string;
   phase: 'draw' | 'play' | 'discard';
   turnNumber: number;
+  roundNumber: number;
+  totalRounds: number;
   mustDrawFromDeck: boolean;
   players: PlayerPublic[];
   deck: { remaining: number };
   discardPile: Card[];
   melds: Meld[];
+}
+
+export type RoundScoreReason =
+  | 'winner-standard'
+  | 'winner-full-hand'
+  | 'opened-hand-value'
+  | 'not-opened-penalty';
+
+export interface RoundScoreBreakdown {
+  playerId: string;
+  nickname: string;
+  delta: number;
+  totalScore: number;
+  reason: RoundScoreReason;
+  handValue?: number;
+}
+
+export interface RoundOverPayload {
+  roundNumber: number;
+  winnerId: string;
+  winner: string;
+  isFullHandWin: boolean;
+  breakdown: RoundScoreBreakdown[];
+  scores: Record<string, number>;
+}
+
+export interface MatchRankingEntry {
+  playerId: string;
+  nickname: string;
+  score: number;
+  isWinner: boolean;
+}
+
+export interface GameOverPayload {
+  winners: string[];
+  winnerIds: string[];
+  ranking: MatchRankingEntry[];
+  scores: Record<string, number>;
 }
 
 export interface ChatMessage {
@@ -107,8 +148,8 @@ export type ServerMessage =
   | { type: 'GAME_STARTED'; payload: { gameState: PublicGameState; yourHand: Card[]; drawnCard: Card | null } }
   | { type: 'GAME_STATE_UPDATE'; payload: { gameState: PublicGameState } }
   | { type: 'YOUR_HAND'; payload: { hand: Card[]; drawnCard: Card | null } }
-  | { type: 'MOVE_RESULT'; payload: { success: boolean; error?: string } }
-  | { type: 'GAME_OVER'; payload: { winner: string; scores: Record<string, number> } }
+  | { type: 'ROUND_OVER'; payload: RoundOverPayload }
+  | { type: 'GAME_OVER'; payload: GameOverPayload }
   | { type: 'CHAT_MESSAGE'; payload: { playerId: string; nickname: string; message: string; timestamp: string } }
   | { type: 'PUBLIC_ROOMS'; payload: { rooms: PublicRoom[] } }
   | { type: 'ERROR'; payload: { message: string } };

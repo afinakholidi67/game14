@@ -7,24 +7,32 @@ const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET) {
   throw new Error('JWT_SECRET environment variable is required');
 }
+const jwtSecret: string = JWT_SECRET;
 
 // ─── JWT ──────────────────────────────────────────────────────────────────────
 
 export function signToken(userId: string): string {
-  return jwt.sign({ userId }, JWT_SECRET, { expiresIn: '7d' });
+  return jwt.sign({ userId }, jwtSecret, { expiresIn: '7d' });
 }
 
 export async function verifyToken(token: string): Promise<{ userId: string } | null> {
   try {
-    const payload = jwt.verify(token, JWT_SECRET) as { userId: string };
-    return payload;
-  } catch {
+    const payload = jwt.verify(token, jwtSecret);
+    if (typeof payload !== 'object' || payload === null) return null;
+    const userId = (payload as { userId?: unknown }).userId;
+    if (typeof userId !== 'string') return null;
+    return { userId };
+  } catch (error) {
+    console.error('[AUTH] verifyToken failed', error);
     return null;
   }
 }
 
 export async function getUserById(id: string) {
-  return prisma.user.findUnique({ where: { id } }).catch(() => null);
+  return prisma.user.findUnique({ where: { id } }).catch((error: unknown) => {
+    console.error('[AUTH] getUserById failed', { id, error });
+    return null;
+  });
 }
 
 export async function updateUserStats(userId: string, won: boolean): Promise<void> {
@@ -33,7 +41,9 @@ export async function updateUserStats(userId: string, won: boolean): Promise<voi
       where: { id: userId },
       data: won ? { wins: { increment: 1 } } : { losses: { increment: 1 } },
     })
-    .catch(() => {}); // ignore if user no longer exists
+    .catch((error: unknown) => {
+      console.error('[AUTH] updateUserStats failed', { userId, won, error });
+    });
 }
 
 // ─── HTTP Handler ─────────────────────────────────────────────────────────────
@@ -60,7 +70,8 @@ export async function handleAuthRequest(req: Request): Promise<Response> {
     let body: { email?: string; password?: string; nickname?: string };
     try {
       body = (await req.json()) as typeof body;
-    } catch {
+    } catch (error) {
+      console.error('[AUTH] register invalid JSON', error);
       return json({ error: 'Invalid JSON' }, 400);
     }
 
@@ -71,13 +82,19 @@ export async function handleAuthRequest(req: Request): Promise<Response> {
 
     const existing = await prisma.user
       .findFirst({ where: { OR: [{ email }, { nickname }] } })
-      .catch(() => null);
+      .catch((error: unknown) => {
+        console.error('[AUTH] register findFirst failed', { email, nickname, error });
+        return null;
+      });
     if (existing) return json({ error: 'Email or nickname already taken' }, 409);
 
     const hashed = await bcrypt.hash(password, 10);
     const user = await prisma.user
       .create({ data: { email, password: hashed, nickname: nickname.trim() } })
-      .catch(() => null);
+      .catch((error: unknown) => {
+        console.error('[AUTH] register create failed', { email, nickname, error });
+        return null;
+      });
     if (!user) return json({ error: 'Failed to create user' }, 500);
 
     const token = signToken(user.id);
@@ -89,14 +106,18 @@ export async function handleAuthRequest(req: Request): Promise<Response> {
     let body: { email?: string; password?: string };
     try {
       body = (await req.json()) as typeof body;
-    } catch {
+    } catch (error) {
+      console.error('[AUTH] login invalid JSON', error);
       return json({ error: 'Invalid JSON' }, 400);
     }
 
     const { email, password } = body;
     if (!email || !password) return json({ error: 'email and password are required' }, 400);
 
-    const user = await prisma.user.findUnique({ where: { email } }).catch(() => null);
+    const user = await prisma.user.findUnique({ where: { email } }).catch((error: unknown) => {
+      console.error('[AUTH] login findUnique failed', { email, error });
+      return null;
+    });
     if (!user) return json({ error: 'Invalid credentials' }, 401);
 
     const valid = await bcrypt.compare(password, user.password);

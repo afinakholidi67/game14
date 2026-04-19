@@ -15,9 +15,9 @@ export default function LobbyPage() {
   const [currentRoom, setCurrentRoom] = useState<PublicRoom | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [isReady, setIsReady] = useState(false);
 
   const nickname = user?.nickname ?? guestNickname ?? 'Player';
+  const isReady = currentRoom?.players.find(p => p.id === playerId)?.isReady ?? false;
 
   // Authenticate on connect
   useEffect(() => {
@@ -47,7 +47,7 @@ export default function LobbyPage() {
       case 'PUBLIC_ROOMS': setRooms(msg.payload.rooms); break;
       case 'ROOM_CREATED':
       case 'ROOM_JOINED': setCurrentRoom(msg.payload.room); setError(null); break;
-      case 'ROOM_LEFT': setCurrentRoom(null); setIsReady(false); break;
+      case 'ROOM_LEFT': setCurrentRoom(null); break;
       case 'ROOM_UPDATED': setCurrentRoom(msg.payload.room); break;
       case 'GAME_STARTED': navigate('/game'); break;
       case 'ERROR': setError(msg.payload.message); break;
@@ -61,9 +61,7 @@ export default function LobbyPage() {
   }
 
   function handleToggleReady() {
-    const next = !isReady;
-    setIsReady(next);
-    send({ type: 'PLAYER_READY', payload: { ready: next } });
+    send({ type: 'PLAYER_READY', payload: { ready: !isReady } });
   }
 
   return (
@@ -113,7 +111,7 @@ export default function LobbyPage() {
                 {currentRoom.players.map(p => (
                   <div key={p.id} className={`bg-gray-900 rounded-xl p-4 flex items-center gap-3 ${p.id === currentRoom.hostId ? 'border border-yellow-600/50' : ''}`}>
                     <div className="w-10 h-10 bg-blue-700 rounded-full flex items-center justify-center text-white font-bold">
-                      {p.nickname[0].toUpperCase()}
+                      {p.isGuest ? '👻' : p.nickname[0].toUpperCase()}
                     </div>
                     <div>
                       <div className="flex items-center gap-2">

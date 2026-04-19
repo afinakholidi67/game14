@@ -1,12 +1,13 @@
 import { useReducer, useCallback } from 'react';
-import type { Card, ChatMessage, PublicGameState, ServerMessage } from '../types';
+import type { Card, ChatMessage, GameOverPayload, PublicGameState, RoundOverPayload, ServerMessage } from '../types';
 
 interface GameStateSlice {
   gameState: PublicGameState | null;
   myHand: Card[];
   drawnCard: Card | null;
   chatMessages: ChatMessage[];
-  gameOver: { winner: string; scores: Record<string, number> } | null;
+  roundOver: RoundOverPayload | null;
+  gameOver: GameOverPayload | null;
   error: string | null;
 }
 
@@ -14,11 +15,11 @@ type Action =
   | { type: 'GAME_STARTED'; gameState: PublicGameState; yourHand: Card[]; drawnCard: Card | null }
   | { type: 'GAME_STATE_UPDATE'; gameState: PublicGameState }
   | { type: 'YOUR_HAND'; hand: Card[]; drawnCard: Card | null }
-  | { type: 'GAME_OVER'; winner: string; scores: Record<string, number> }
+  | { type: 'ROUND_OVER'; payload: RoundOverPayload }
+  | { type: 'GAME_OVER'; payload: GameOverPayload }
   | { type: 'CHAT'; msg: ChatMessage }
   | { type: 'ERROR'; message: string }
   | { type: 'CLEAR_ERROR' }
-  | { type: 'CLEAR_GAME_OVER' }
   | { type: 'RESET' };
 
 function reducer(state: GameStateSlice, action: Action): GameStateSlice {
@@ -29,6 +30,7 @@ function reducer(state: GameStateSlice, action: Action): GameStateSlice {
         gameState: action.gameState,
         myHand: action.yourHand,
         drawnCard: action.drawnCard,
+        roundOver: null,
         gameOver: null,
         error: null,
       };
@@ -37,15 +39,15 @@ function reducer(state: GameStateSlice, action: Action): GameStateSlice {
     case 'YOUR_HAND':
       return { ...state, myHand: action.hand, drawnCard: action.drawnCard };
     case 'GAME_OVER':
-      return { ...state, gameOver: { winner: action.winner, scores: action.scores } };
+      return { ...state, gameOver: action.payload };
+    case 'ROUND_OVER':
+      return { ...state, roundOver: action.payload };
     case 'CHAT':
       return { ...state, chatMessages: [...state.chatMessages, action.msg] };
     case 'ERROR':
       return { ...state, error: action.message };
     case 'CLEAR_ERROR':
       return { ...state, error: null };
-    case 'CLEAR_GAME_OVER':
-      return { ...state, gameOver: null };
     case 'RESET':
       return initial;
     default:
@@ -58,6 +60,7 @@ const initial: GameStateSlice = {
   myHand: [],
   drawnCard: null,
   chatMessages: [],
+  roundOver: null,
   gameOver: null,
   error: null,
 };
@@ -81,13 +84,11 @@ export function useGameState() {
       case 'YOUR_HAND':
         dispatch({ type: 'YOUR_HAND', hand: message.payload.hand, drawnCard: message.payload.drawnCard });
         break;
-      case 'MOVE_RESULT':
-        if (!message.payload.success && message.payload.error) {
-          dispatch({ type: 'ERROR', message: message.payload.error });
-        }
-        break;
       case 'GAME_OVER':
-        dispatch({ type: 'GAME_OVER', winner: message.payload.winner, scores: message.payload.scores });
+        dispatch({ type: 'GAME_OVER', payload: message.payload });
+        break;
+      case 'ROUND_OVER':
+        dispatch({ type: 'ROUND_OVER', payload: message.payload });
         break;
       case 'CHAT_MESSAGE':
         dispatch({ type: 'CHAT', msg: message.payload });
@@ -102,7 +103,6 @@ export function useGameState() {
     ...state,
     handleServerMessage,
     clearError: () => dispatch({ type: 'CLEAR_ERROR' }),
-    clearGameOver: () => dispatch({ type: 'CLEAR_GAME_OVER' }),
     resetGame: () => dispatch({ type: 'RESET' }),
   };
 }

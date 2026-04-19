@@ -39,10 +39,9 @@ export default function OtherPlayers({ players, myPlayerId, currentPlayerId }: P
           >
             <div className="flex items-center gap-2 mb-2">
               <div className="w-6 h-6 rounded-full bg-blue-700 flex items-center justify-center text-xs font-bold">
-                {player.nickname[0].toUpperCase()}
+                {player.isGuest ? '👻' : player.nickname[0].toUpperCase()}
               </div>
               <span className="text-sm font-medium text-white">{player.nickname}</span>
-              {player.isGuest && <span className="text-xs text-gray-600">G</span>}
               {isActive && <span className="text-xs text-yellow-400">●</span>}
               {player.hasOpened && <span className="text-xs text-green-400">✓</span>}
               {!player.isConnected && <span className="text-xs text-red-400">⚠</span>}

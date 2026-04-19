@@ -2,10 +2,18 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ClientMessage, ServerMessage } from '../types';
 
 const WS_URL =
-  import.meta.env.VITE_WS_URL ??
-  `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.hostname}:3002`;
+  normalizeWsUrl(
+    import.meta.env.VITE_WS_URL
+      ?? `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.hostname}:3002`,
+  );
 
 type Handler = (message: ServerMessage) => void;
+
+function normalizeWsUrl(url: string): string {
+  if (url.startsWith('http://')) return url.replace(/^http:\/\//, 'ws://');
+  if (url.startsWith('https://')) return url.replace(/^https:\/\//, 'wss://');
+  return url;
+}
 
 export function useWebSocket() {
   const wsRef = useRef<WebSocket | null>(null);
@@ -30,8 +38,8 @@ export function useWebSocket() {
       try {
         const message = JSON.parse(event.data as string) as ServerMessage;
         handlersRef.current.forEach(h => h(message));
-      } catch {
-        console.error('[WS] Failed to parse message');
+      } catch (error) {
+        console.error('[WS] Failed to parse message', error);
       }
     };
 

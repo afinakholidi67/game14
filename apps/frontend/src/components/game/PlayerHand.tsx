@@ -1,9 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Card } from '../../types';
 import CardComponent from './CardComponent';
 import LinearHand from './LinearHand';
-import { detectDropTarget, type DropTargetType } from './dropDetection';
+import {
+  captureDropZones,
+  detectDropTarget,
+  type DropTargetType,
+  type DropZonesSnapshot,
+} from './dropDetection';
 import { validateMeld } from '../../utils/meldValidation';
+import { detectMeldGroups } from '../../utils/meldDetection';
 
 interface DragPreview {
   target: DropTargetType;
@@ -47,6 +53,7 @@ export default function PlayerHand({
   const [stagedMelds, setStagedMelds] = useState<Card[][]>([]);
   const [meldError, setMeldError] = useState('');
   const [invalidDropCardId, setInvalidDropCardId] = useState<string | null>(null);
+  const dropZonesRef = useRef<DropZonesSnapshot | null>(null);
 
   function clamp(value: number, min: number, max: number) {
     return Math.max(min, Math.min(max, value));
@@ -109,6 +116,26 @@ export default function PlayerHand({
     () => orderedHand.filter(c => selectedIds.has(c.id)),
     [orderedHand, selectedIds],
   );
+  const detectedMeldGroups = useMemo(() => detectMeldGroups(orderedHand), [orderedHand]);
+  const meldHighlightByCardId = useMemo(() => {
+    const map = new Map<string, 'set' | 'sequence'>();
+    for (const group of detectedMeldGroups) {
+      for (let i = group.startIndex; i <= group.endIndex; i += 1) {
+        const card = orderedHand[i];
+        if (card) map.set(card.id, group.type);
+      }
+    }
+    return map;
+  }, [detectedMeldGroups, orderedHand]);
+  const meldBadgeByCardId = useMemo(() => {
+    const map = new Map<string, { type: 'set' | 'sequence'; totalPoints: number }>();
+    for (const group of detectedMeldGroups) {
+      const startCard = orderedHand[group.startIndex];
+      if (!startCard) continue;
+      map.set(startCard.id, { type: group.type, totalPoints: group.totalPoints });
+    }
+    return map;
+  }, [detectedMeldGroups, orderedHand]);
   const canDiscard = isMyTurn && phase === 'play' && selectedCards.length === 1;
   const canStageMeld = isMyTurn && phase === 'play' && selectedCards.length >= 3;
   const canPlayMelds = isMyTurn && phase === 'play' && stagedMelds.length > 0;
@@ -175,7 +202,7 @@ export default function PlayerHand({
       return;
     }
 
-    const target = detectDropTarget(point);
+    const target = detectDropTarget(point, dropZonesRef.current);
     const draggedSelection = getDraggedSelection(card);
     const canMeld = target.type === 'table' && draggedSelection.length >= 3 && validateMeld(draggedSelection).valid;
 
@@ -190,7 +217,7 @@ export default function PlayerHand({
       clearDragPreview();
       return false;
     }
-    const target = detectDropTarget(point);
+    const target = detectDropTarget(point, dropZonesRef.current);
     const draggedSelection = getDraggedSelection(card);
     if (draggedSelection.length === 0) return true;
 
@@ -266,6 +293,8 @@ export default function PlayerHand({
           cards={orderedHand}
           selectedIds={selectedIds}
           disabledCardIds={stagedCardIds}
+          meldHighlights={meldHighlightByCardId}
+          meldBadges={meldBadgeByCardId}
           onReorder={(next) => {
             setOrderedHand(next);
             if (activeDrawnCard && drawnCardInserted) {
@@ -276,7 +305,14 @@ export default function PlayerHand({
           onDragDrop={handleDragDrop}
           onDragMove={handleDragMove}
           onDragEnd={clearDragPreview}
-          onDragActivityChange={onDragActivityChange}
+          onDragActivityChange={(active) => {
+            if (active) {
+              dropZonesRef.current = captureDropZones();
+            } else {
+              dropZonesRef.current = null;
+            }
+            onDragActivityChange?.(active);
+          }}
           invalidDropCardId={invalidDropCardId}
           externalInsertIndex={activeDrawnCard && !drawnCardInserted ? activeInsertIndex : null}
           onSelect={(card) => {

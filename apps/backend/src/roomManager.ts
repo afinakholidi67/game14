@@ -9,13 +9,31 @@ function generateCode(): string {
   return Math.random().toString(36).substring(2, 8).toUpperCase();
 }
 
+function hasRoomCode(code: string): boolean {
+  for (const room of rooms.values()) {
+    if (room.code === code) return true;
+  }
+  return false;
+}
+
+function generateUniqueCode(): string {
+  let code = generateCode();
+  let tries = 0;
+  while (hasRoomCode(code)) {
+    tries += 1;
+    if (tries > 10_000) throw new Error('Unable to generate unique room code');
+    code = generateCode();
+  }
+  return code;
+}
+
 export function createRoom(
   hostId: string,
   options: { maxPlayers: number; isPublic: boolean; hasJokers: boolean },
 ): Room {
   const room: Room = {
     id: uuidv4(),
-    code: generateCode(),
+    code: generateUniqueCode(),
     hostId,
     players: [],
     maxPlayers: options.maxPlayers,
