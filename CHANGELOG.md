@@ -1,3 +1,9 @@
+# [1.1.0](https://github.com/afinakholidi67/game14/compare/v1.0.1...v1.1.0) (2026-11-30)
+
+### Features
+
+* show public room and player counts in /health ([62c9274](https://github.com/afinakholidi67/game14/commit/62c92746b79f68357b3558c59b2c1c3f7e719943))
+
 ## [1.0.1](https://github.com/afinakholidi67/game14/compare/v1.0.0...v1.0.1) (2026-11-30)
 
 ### Bug Fixes
