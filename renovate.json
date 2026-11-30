@@ -1,4 +1,134 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended"]
+
+  "extends": ["config:recommended"],
+
+  // ── Who to notify ───────────────────────────────────────────────────────────
+  // Assign PRs to yourself so they show up in your review queue
+  "assignees": ["afinakholidi67"],
+
+  // Add a label to every Renovate PR — makes them easy to filter
+  "labels": ["dependencies"],
+
+  "timezone": "Europe/Paris",
+
+  // ── PR limits ───────────────────────────────────────────────────────────────
+  // Avoid PR spam: no more than 5 open Renovate PRs at a time
+  "prConcurrentLimit": 5,
+  "prHourlyLimit": 0,
+
+  // Only open PRs on Monday mornings — keeps the rest of the week clean
+  "schedule": ["before 6am on Monday"],
+
+  // ── Semver strategy ─────────────────────────────────────────────────────────
+  // Keep major bumps in their own PR — they may have breaking changes
+  "separateMajorMinor": true,
+
+  // ── Package rules ───────────────────────────────────────────────────────────
+  "packageRules": [
+    {
+      "matchPackageNames": ["prisma", "@prisma/client"],
+      "groupName": "prisma (db layer)",
+      "groupSlug": "prisma",
+      "labels": ["dependencies", "db"]
+    },
+    {
+      "matchPackageNames": [
+        "react",
+        "react-dom",
+        "@types/react",
+        "@types/react-dom"
+      ],
+      "groupName": "react",
+      "groupSlug": "react",
+      "labels": ["dependencies", "frontend"]
+    },
+
+    // Group all minor + patch updates into ONE PR
+    //    → reduces noise, easy to review together
+    {
+      "matchFileNames": ["apps/backend/package.json"],
+      "matchDepTypes": ["dependencies"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "backend dependencies (minor + patch)",
+      "groupSlug": "backend-minor-patch",
+      "labels": ["dependencies", "backend"]
+    },
+    {
+      "matchFileNames": ["apps/frontend/package.json"],
+      "matchDepTypes": ["dependencies"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "frontend dependencies (minor + patch)",
+      "groupSlug": "frontend-minor-patch",
+      "labels": ["dependencies", "frontend"]
+    },
+
+    // Dev dependencies (minor + patch) → automerge when CI passes
+    //    → safe because devDeps don't ship to production
+    {
+      "matchDepTypes": ["devDependencies"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "dev tooling (minor + patch)",
+      "groupSlug": "dev-minor-patch",
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": false
+    },
+
+    // Major updates for production deps → individual PR + review label
+    {
+      "matchUpdateTypes": ["major"],
+      "automerge": false,
+      "addLabels": ["major-update", "needs-review"],
+      "prPriority": 5
+    },
+
+    // GitHub Actions versions — keep them updated too
+    {
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "github actions",
+      "groupSlug": "github-actions",
+      "labels": ["dependencies", "ci"],
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": false
+    },
+    {
+      "matchManagers": ["dockerfile", "docker-compose"],
+      "groupName": "docker images",
+      "groupSlug": "docker-images",
+      "labels": ["dependencies", "docker"],
+      "automerge": false
+    },
+
+    // TypeScript itself: hold off on major bumps, require manual review
+    {
+      "matchPackageNames": ["typescript"],
+      "matchUpdateTypes": ["major"],
+      "addLabels": ["needs-review", "typescript-major"]
+    }
+  ],
+
+  // ── Commit message format ────────────────────────────────────────────────────
+  // Renovate will generate commits that match our conventional commits setup!
+  "commitMessagePrefix": "chore(deps):",
+  "commitMessageAction": "update",
+
+  // ── Dependency Dashboard ────────────────────────────────────────────────────
+  // Creates a special issue in your repo listing all pending updates
+  // You can trigger individual PRs from there by checking a box
+  "dependencyDashboard": true,
+  "dependencyDashboardTitle": "🤖 Renovate Dependency Dashboard",
+
+  "vulnerabilityAlerts": {
+    "labels": ["dependencies", "security"],
+    "schedule": ["at any time"],
+    "automerge": false
+  },
+
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 6am on Monday"]
+  }
 }
