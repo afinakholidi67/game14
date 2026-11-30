@@ -165,7 +165,7 @@ bun run dev:frontend
 - `POST /api/auth/login`
 - `GET /api/auth/me`
 - `GET /api/rooms`
-- `GET /health`
+- `GET /api/health`
 
 ### WebSocket Event Families
 

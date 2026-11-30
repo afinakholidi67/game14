@@ -44,7 +44,7 @@ const httpServer = Bun.serve({
       return new Response(JSON.stringify({ rooms }), { headers: cors() });
     }
 
-    if (url.pathname === '/health') {
+    if (url.pathname === '/api/health') {
       const publicRooms = getPublicRooms();
       const players = publicRooms.reduce((sum, room) => sum + room.players.length, 0);
       return new Response(
