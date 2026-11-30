@@ -1,3 +1,11 @@
+# [2.0.0](https://github.com/afinakholidi67/game14/compare/v1.1.0...v2.0.0) (2026-11-30)
+
+* feat!: move health check to /api/health ([95902be](https://github.com/afinakholidi67/game14/commit/95902beed4149b90637714cf0bb808288ee9f619))
+
+### BREAKING CHANGES
+
+* GET /health was removed, use GET /api/health instead
+
 # [1.1.0](https://github.com/afinakholidi67/game14/compare/v1.0.1...v1.1.0) (2026-11-30)
 
 ### Features
