@@ -45,7 +45,12 @@ const httpServer = Bun.serve({
     }
 
     if (url.pathname === '/health') {
-      return new Response(JSON.stringify({ status: 'ok', ts: new Date().toISOString() }), { headers: cors() });
+      const publicRooms = getPublicRooms();
+      const players = publicRooms.reduce((sum, room) => sum + room.players.length, 0);
+      return new Response(
+        JSON.stringify({ status: 'ok', ts: new Date().toISOString(), publicRooms: publicRooms.length, players }),
+        { headers: cors() },
+      );
     }
 
     return new Response(JSON.stringify({ error: 'Not found' }), { status: 404, headers: cors() });
