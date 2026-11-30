@@ -1,3 +1,9 @@
+## [1.0.1](https://github.com/afinakholidi67/game14/compare/v1.0.0...v1.0.1) (2026-11-30)
+
+### Bug Fixes
+
+* return 405 instead of 404 for wrong method on /api/rooms ([c369d72](https://github.com/afinakholidi67/game14/commit/c369d72d40761d8be7833c18a66193539f40a026))
+
 # 1.0.0 (2026-11-30)
 
 ### Bug Fixes
