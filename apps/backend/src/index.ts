@@ -36,7 +36,10 @@ const httpServer = Bun.serve({
       return handleAuthRequest(req);
     }
 
-    if (url.pathname === '/api/rooms' && req.method === 'GET') {
+    if (url.pathname === '/api/rooms') {
+      if (req.method !== 'GET') {
+        return new Response(JSON.stringify({ error: 'Method not allowed' }), { status: 405, headers: cors() });
+      }
       const rooms = getPublicRooms().map(sanitizeRoom);
       return new Response(JSON.stringify({ rooms }), { headers: cors() });
     }
